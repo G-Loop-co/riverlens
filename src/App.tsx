@@ -357,6 +357,7 @@ export default function App() {
     position: t("位置"),
     game: t("牌局"),
     stakes: t("盲注"),
+    max_seats: t("桌型"),
     tournament_id: t("賽事編號"),
     player_count: t("人數"),
     pot_type: t("底池"),

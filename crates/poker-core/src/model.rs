@@ -317,6 +317,7 @@ pub struct Filter {
     pub tournament_id: Option<String>,
     pub stakes: Option<String>,
     pub currency: Option<String>,
+    pub max_seats: Option<u8>,
     pub player_count: Option<u8>,
     pub pot_type: Option<String>,
     pub hand_class: Option<String>,

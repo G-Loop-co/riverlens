@@ -52,7 +52,7 @@ pub fn init(path: &Path) -> Result<()> {
         id INTEGER PRIMARY KEY, profile TEXT NOT NULL, hand_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
         source_file TEXT NOT NULL, played_at INTEGER NOT NULL, local_date TEXT NOT NULL,
         currency TEXT NOT NULL, game TEXT NOT NULL, tournament_id TEXT, stakes TEXT NOT NULL, position TEXT NOT NULL,
-        player_count INTEGER NOT NULL, pot_type TEXT NOT NULL, hand_class TEXT NOT NULL,
+        max_seats INTEGER NOT NULL, player_count INTEGER NOT NULL, pot_type TEXT NOT NULL, hand_class TEXT NOT NULL,
         hero_stack_bb REAL NOT NULL, effective_bb REAL, flop_players INTEGER NOT NULL,
         texture TEXT NOT NULL, paired INTEGER NOT NULL, high_card TEXT NOT NULL,
         net INTEGER NOT NULL, net_bb REAL NOT NULL, showdown INTEGER NOT NULL,
@@ -103,9 +103,15 @@ pub fn init(path: &Path) -> Result<()> {
         [],
         |r| r.get(0),
     )?;
+    let table_size_column: bool = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('hands') WHERE name='max_seats')",
+        [],
+        |r| r.get(0),
+    )?;
     if version != "3"
         || index_version.as_deref() != Some(crate::study::decision::INDEX_VERSION)
         || !tournament_column
+        || !table_size_column
     {
         let populated: bool =
             c.query_row("SELECT EXISTS(SELECT 1 FROM hands)", [], |r| r.get(0))?;
@@ -126,6 +132,11 @@ pub fn init(path: &Path) -> Result<()> {
         c.execute_batch("ALTER TABLE hands ADD COLUMN tournament_id TEXT;")?;
     }
     c.execute_batch("CREATE INDEX IF NOT EXISTS hand_tournament ON hands(tournament_id,profile,played_at DESC,id DESC);")?;
+    if !table_size_column {
+        c.execute_batch("ALTER TABLE hands ADD COLUMN max_seats INTEGER NOT NULL DEFAULT 0;")?;
+    }
+    backfill_table_sizes(&c)?;
+    c.execute_batch("CREATE INDEX IF NOT EXISTS hand_review_cohort ON hands(status,max_seats,game,currency,stakes,position);")?;
     crate::study::init(&c)?;
     c.execute("INSERT INTO metadata(key,value) VALUES('study_index_version',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [crate::study::decision::INDEX_VERSION])?;
     crate::agent::init(&c)?;
@@ -194,6 +205,45 @@ fn unpack(bytes: &[u8]) -> Result<Vec<u8>> {
     d.read_to_end(&mut out)?;
     Ok(out)
 }
+
+#[derive(serde::Deserialize)]
+struct StoredTableSize {
+    max_seats: u8,
+}
+
+fn backfill_table_sizes(c: &Connection) -> Result<()> {
+    let rows = {
+        let mut statement = c.prepare(
+            "SELECT h.id,p.detail FROM hands h JOIN hand_payload p ON p.hand=h.id WHERE h.max_seats=0",
+        )?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let tx = c.unchecked_transaction()?;
+    {
+        let mut update = tx.prepare_cached("UPDATE hands SET max_seats=?1 WHERE id=?2")?;
+        for (id, payload) in rows {
+            let Ok(decoded) = unpack(&payload) else {
+                continue;
+            };
+            let Ok(stored) = serde_json::from_slice::<StoredTableSize>(&decoded) else {
+                continue;
+            };
+            if (2..=10).contains(&stored.max_seats) {
+                update.execute(params![stored.max_seats, id])?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
 pub fn fingerprint(raw: &str) -> String {
     format!(
         "{:x}",
@@ -217,9 +267,9 @@ pub fn insert_batch(
 ) -> Result<BatchResult> {
     let tx = c.transaction()?;
     let mut result = BatchResult::default();
-    let base="profile,hand_id,fingerprint,source_file,played_at,local_date,currency,game,stakes,position,player_count,pot_type,hand_class,hero_stack_bb,effective_bb,flop_players,texture,paired,high_card,net,net_bb,showdown,status,ev_status,ev_reason,adjusted_net,equity,session,tournament_id";
+    let base="profile,hand_id,fingerprint,source_file,played_at,local_date,currency,game,stakes,position,max_seats,player_count,pot_type,hand_class,hero_stack_bb,effective_bb,flop_players,texture,paired,high_card,net,net_bb,showdown,status,ev_status,ev_reason,adjusted_net,equity,session,tournament_id";
     let columns = format!("{base},{}", stat_names().join(","));
-    let placeholders = std::iter::repeat_n("?", 29 + STAT_DEFINITIONS.len() * 2)
+    let placeholders = std::iter::repeat_n("?", 30 + STAT_DEFINITIONS.len() * 2)
         .collect::<Vec<_>>()
         .join(",");
     let mut insert = tx.prepare_cached(&format!(
@@ -259,6 +309,7 @@ pub fn insert_batch(
             Sql::from(h.game.clone()),
             Sql::from(stakes.clone()),
             Sql::from(h.position.clone()),
+            Sql::from(h.max_seats as i64),
             Sql::from(h.player_count as i64),
             Sql::from(h.pot_type.clone()),
             Sql::from(h.hand_class.clone()),
@@ -483,6 +534,7 @@ pub fn predicate(f: &Filter, include_status: bool) -> Result<(String, Vec<Sql>)>
         }
     }
     for (col, v) in [
+        ("max_seats", f.max_seats.map(i64::from)),
         ("player_count", f.player_count.map(i64::from)),
         ("flop_players", f.flop_players.map(i64::from)),
         ("paired", f.paired.map(i64::from)),

@@ -42,7 +42,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("six-handed cash benchmarks", () => {
+describe("six-max cash benchmarks", () => {
   it.each([
     ["vpip", 21, 27],
     ["pfr", 17, 23],
@@ -127,6 +127,7 @@ describe("six-handed cash benchmarks", () => {
       { effective_min: 90 },
       { flop_players: 2 },
       { player_count: 5 },
+      { max_seats: 9 },
       { tag: "study" },
     ]) {
       expect(priorities(grouped, filter)).toEqual([]);
@@ -192,7 +193,7 @@ describe("review navigation", () => {
       game: "Rush",
       stakes: "0.01/0.02",
       currency: "USD",
-      player_count: 6,
+      max_seats: 6,
       stat: "three_bet",
     };
     for (const [label, mode] of [

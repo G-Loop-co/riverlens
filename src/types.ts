@@ -17,6 +17,7 @@ export interface Filter {
   tournament_id?: string;
   stakes?: string;
   currency?: string;
+  max_seats?: number;
   player_count?: number;
   pot_type?: string;
   hand_class?: string;

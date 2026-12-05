@@ -77,6 +77,7 @@ export function allowsOverallBand(filter: Filter) {
     "currency",
     "game",
     "stakes",
+    "max_seats",
     "profile",
     "player_count",
     "date_from",
@@ -89,6 +90,7 @@ export function allowsOverallBand(filter: Filter) {
     Object.entries(filter).every(
       ([key, value]) => value == null || scope.has(key),
     ) &&
+    (!filter.max_seats || filter.max_seats === 6) &&
     (!filter.player_count || filter.player_count === 6)
   );
 }

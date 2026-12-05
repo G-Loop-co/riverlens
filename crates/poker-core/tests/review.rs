@@ -43,6 +43,13 @@ fn parsed_cash_review_cohorts_sessions_and_positional_replay_match() {
     let rush_small = blind_defence("RUSH25", 6, "RushPractice", 20_000, 50_000);
     let rush_large = blind_defence("RUSH3", 4, "RushPractice", 20_000, 60_000);
     let regular = blind_defence("REG25", 3, "RegularPractice", 20_000, 50_000);
+    let mut short_handed_six_max = regular.clone();
+    short_handed_six_max.id = "REG25_SHORT".into();
+    short_handed_six_max.player_count = 5;
+    let mut short_handed_nine_max = regular.clone();
+    short_handed_nine_max.id = "REG25_NINE_MAX".into();
+    short_handed_nine_max.max_seats = 9;
+    short_handed_nine_max.player_count = 5;
     let nl5 = blind_defence("RUSH5", 2, "RushPractice", 50_000, 150_000);
     let short = parser::parse(&fixtures::hu_hand(
         "Hero: folds\nUncalled bet ($0.01) returned to Villain\nVillain collected $0.02 from pot",
@@ -55,13 +62,25 @@ fn parsed_cash_review_cohorts_sessions_and_positional_replay_match() {
         .position(|a| a.actor == Some(rush_small.hero_seat) && a.kind == "raise")
         .unwrap();
     store::insert_batch(&mut c, "one", "a-latest.txt", &[rush_small, rush_large]).unwrap();
-    store::insert_batch(&mut c, "two", "z-earlier.txt", &[regular, nl5, short]).unwrap();
+    store::insert_batch(
+        &mut c,
+        "two",
+        "z-earlier.txt",
+        &[
+            regular,
+            short_handed_six_max,
+            short_handed_nine_max,
+            nl5,
+            short,
+        ],
+    )
+    .unwrap();
     let all = review::dashboard(&c, &Filter::default()).unwrap();
     assert_eq!(all["has_hands"], true);
     let positions = all["positions"].as_array().unwrap();
     assert_eq!(positions.len(), 3);
     for (game, stakes, count) in [
-        ("Cash", "0.01/0.02", 1),
+        ("Cash", "0.01/0.02", 2),
         ("Rush", "0.01/0.02", 2),
         ("Rush", "0.02/0.05", 1),
     ] {
@@ -77,6 +96,14 @@ fn parsed_cash_review_cohorts_sessions_and_positional_replay_match() {
             serde_json::json!([count, count])
         );
     }
+    let four_max = Filter {
+        max_seats: Some(4),
+        ..Filter::default()
+    };
+    assert!(review::dashboard(&c, &four_max).unwrap()["positions"]
+        .as_array()
+        .unwrap()
+        .is_empty());
     assert_eq!(
         all["latest"]["session"],
         format!("{}:a-latest.txt", Profile::default().id)
@@ -114,4 +141,27 @@ fn parsed_cash_review_cohorts_sessions_and_positional_replay_match() {
     assert_eq!(filtered["has_hands"], true);
     assert!(filtered["latest"].is_null());
     assert!(filtered["positions"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn table_size_backfills_from_existing_hand_payloads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("table-size.db");
+    store::init(&db).unwrap();
+    let mut c = store::open(&db).unwrap();
+    let hand = blind_defence("BACKFILL", 7, "RegularPractice", 20_000, 50_000);
+    store::insert_batch(&mut c, "one", "backfill.txt", &[hand]).unwrap();
+    c.execute("UPDATE hands SET max_seats=0", []).unwrap();
+    drop(c);
+
+    store::init(&db).unwrap();
+    let c = store::open(&db).unwrap();
+    let max_seats: i64 = c
+        .query_row(
+            "SELECT max_seats FROM hands WHERE hand_id='BACKFILL'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(max_seats, 6);
 }

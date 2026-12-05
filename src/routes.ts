@@ -53,6 +53,7 @@ export type AppRoute = {
 };
 
 const NUMBER_FILTER_KEYS = new Set([
+  "max_seats",
   "player_count",
   "stack_min",
   "stack_max",

@@ -62,6 +62,7 @@ describe("app routes", () => {
     const filter = {
       currency: "USD",
       position: "BB",
+      max_seats: 6,
       reviewed: false,
       stack_min: 0,
       bet_max: 75,
@@ -73,7 +74,7 @@ describe("app routes", () => {
       prompt: "secret",
     });
     expect(search).toBe(
-      "?currency=USD&position=BB&reviewed=false&stack_min=0&bet_max=75&date_from=2026-11-01&dataset=d1&step=4",
+      "?currency=USD&position=BB&max_seats=6&reviewed=false&stack_min=0&bet_max=75&date_from=2026-11-01&dataset=d1&step=4",
     );
     const params = new URLSearchParams(search);
     expect(filterFromSearchParams(params)).toEqual(filter);
