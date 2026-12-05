@@ -1,4 +1,4 @@
-//! Six-handed cash review. Cohorts retain currency, stake and game throughout.
+//! Six-max cash review. Cohorts include short-handed deals at 6-max tables.
 use crate::{model::Filter, money, store, study::decision};
 use anyhow::{ensure, Result};
 use rusqlite::{params_from_iter, Connection, OptionalExtension};
@@ -25,7 +25,7 @@ pub fn dashboard(c: &Connection, filter: &Filter) -> Result<Value> {
         .join(",");
     let sql = format!(
         "SELECT h.currency,h.game,h.stakes,h.position,COUNT(*),{sums}
-        FROM hands h WHERE {pred} AND h.status='valid' AND h.player_count=6
+        FROM hands h WHERE {pred} AND h.status='valid' AND h.max_seats=6
         AND h.game IN ('Cash','Rush') GROUP BY h.currency,h.game,h.stakes,h.position
         ORDER BY h.currency,h.game,h.stakes,h.position"
     );
@@ -79,7 +79,7 @@ pub fn blind_spot(c: &Connection, filter: &Filter, open_bb: &str) -> Result<Valu
     args.push(format!("F-F-F-R{open_bb}-F").into());
     let from = format!(
         "FROM study_decisions d JOIN hands h ON h.id=d.hand JOIN study_indexed i ON i.hand=h.id
-        WHERE {pred} AND h.status='valid' AND h.player_count=6 AND h.game IN ('Cash','Rush')
+        WHERE {pred} AND h.status='valid' AND h.max_seats=6 AND h.player_count=6 AND h.game IN ('Cash','Rush')
         AND i.version=? AND d.preflop_path=? AND d.street='preflop' AND d.position='BB'
         AND d.opponent='BTN' AND d.pot_type='SRP' AND d.effective_bb=100"
     );

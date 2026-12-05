@@ -1,11 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Include short-handed deals from 6-max tables in the six-max review cohorts. Persist table size for new hands and backfill it from existing stored hand payloads without reimporting.
+
 ## v0.7.0
 
 - Offline six-handed cash review ranges, sample-aware priorities, positional drilldowns and decision replay.
 - First-import and recent-session flows, inline profile creation and source-specific hand lists.
 - Signed desktop updates for macOS and Windows. [Release notes](docs/release-v0.7.0.md).
-
 
 ## 0.6.3 — 2026-11-23 — Personal bluff analysis
 
@@ -73,7 +76,6 @@
 - Seal macOS bundles and verify signatures after ZIP extraction; add tag-driven release drafts, source manifests and checksums.
 - macOS downloads remain ad-hoc signed unless Developer ID/notarization secrets are configured.
 
-
 ## v0.3.1
 
 - Add DeepSeek and OpenCode Go providers, with model-specific API routing and correct tool continuation.
@@ -89,7 +91,6 @@
 - Add offline Spot Explorer, custom-target Leak Finder, source-backed preflop comparison and spaced-repetition Trainer.
 - Add Forest, Midnight and Paper themes with persistent selection across the full workspace.
 - Upgrade local storage to schema 3 with a safety backup before migration. Strategy packs are user-supplied; no decision EV or live assistance.
-
 
 ## Documentation updates
 

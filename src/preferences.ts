@@ -29,6 +29,7 @@ export function readFilter(): Filter {
 export function normalizeFilter(value: unknown): Filter {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const numbers = new Set([
+    "max_seats",
     "player_count",
     "stack_min",
     "stack_max",

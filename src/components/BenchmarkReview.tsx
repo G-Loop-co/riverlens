@@ -194,7 +194,7 @@ export function BenchmarkReview({
         game: group.game,
         currency: group.currency,
         stakes: group.stakes,
-        player_count: 6,
+        max_seats: 6,
         position: position ?? filter.position,
         stat: id,
         stat_mode: mode,
