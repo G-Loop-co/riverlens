@@ -715,6 +715,117 @@ input[type="checkbox"] {
   color: var(--muted);
   font-size: 9px;
 }
+.economics-panel {
+  margin: 0 0 32px;
+}
+.economics-panel .panel-heading {
+  padding-bottom: 14px;
+}
+.economics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.economics-metric {
+  min-width: 0;
+  padding: 17px 20px 18px;
+  border-left: 1px solid var(--line);
+}
+.economics-metric:first-child {
+  border-left: 0;
+}
+.economics-metric > span {
+  color: var(--muted);
+  font-size: 10px;
+}
+.economics-metric > strong {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin: 9px 0 7px;
+  color: var(--text);
+  font: 460 22px var(--font-mono);
+  letter-spacing: -0.7px;
+  white-space: nowrap;
+}
+.economics-metric > small {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.5;
+}
+.economics-metric.emphasis {
+  background: var(--surface-hover);
+}
+.rakeback-area {
+  padding: 17px 20px 12px;
+}
+.rakeback-form {
+  display: grid;
+  grid-template-columns: 150px 135px minmax(160px, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+.rakeback-form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.rakeback-form label > span {
+  color: var(--muted);
+  font-size: 9px;
+}
+.rakeback-form input {
+  width: 100%;
+  min-width: 0;
+  height: 35px;
+}
+.rakeback-form button {
+  height: 35px;
+  white-space: nowrap;
+}
+.rakeback-scope {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.rakeback-status {
+  color: var(--muted);
+  font-size: 10px;
+  margin: 10px 0 0;
+}
+.rakeback-list {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.rakeback-list > div {
+  display: grid;
+  grid-template-columns: 95px 96px minmax(0, 1fr) 28px;
+  gap: 10px;
+  align-items: center;
+  min-height: 38px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+}
+.rakeback-list strong {
+  color: var(--text);
+  font: 450 11px var(--font-mono);
+}
+.rakeback-list small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rakeback-list .icon-button {
+  justify-self: end;
+}
+.economics-note {
+  padding: 10px 20px 14px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.6;
+}
 .analysis-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 252px;
@@ -2298,6 +2409,20 @@ input[type="checkbox"] {
   .metric > small {
     font-size: 8px;
   }
+  .economics-metric {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .economics-metric > strong {
+    font-size: 19px;
+  }
+  .rakeback-form {
+    grid-template-columns: 140px 120px minmax(130px, 1fr);
+  }
+  .rakeback-form button {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
   .filterbar {
     gap: 4px;
   }
@@ -2356,6 +2481,26 @@ input[type="checkbox"] {
   .metrics-strip {
     grid-template-columns: repeat(2, 1fr);
     gap: 22px 0;
+  }
+  .economics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .economics-metric:nth-child(3) {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .economics-metric:nth-child(4) {
+    border-top: 1px solid var(--line);
+  }
+  .rakeback-form {
+    grid-template-columns: 1fr 1fr;
+  }
+  .rakeback-note {
+    grid-column: 1 / -1;
+  }
+  .rakeback-form button {
+    grid-column: 1 / -1;
+    justify-self: stretch;
   }
   .metric:nth-child(3) {
     border: 0;
@@ -2641,6 +2786,30 @@ input[type="checkbox"] {
   }
   .metric:nth-child(3) {
     border-bottom: 1px solid var(--line);
+  }
+  .economics-grid,
+  .rakeback-form {
+    grid-template-columns: 1fr;
+  }
+  .economics-metric,
+  .economics-metric:nth-child(3),
+  .economics-metric:nth-child(4) {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .economics-metric:first-child {
+    border-top: 0;
+  }
+  .rakeback-note,
+  .rakeback-form button {
+    grid-column: auto;
+  }
+  .rakeback-list > div {
+    grid-template-columns: 1fr 1fr 28px;
+  }
+  .rakeback-list small {
+    grid-column: 1 / 3;
+    grid-row: 2;
   }
   .core-stat-metrics {
     grid-template-columns: 1fr;

@@ -13,9 +13,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRpc } from "./api";
 import App from "./App";
 import { HandsView } from "./components/HandsView";
+import { Overview } from "./components/Overview";
 import { Field } from "./components/UI";
 import { readFilter, writePreference } from "./preferences";
-import type { HandPage, HandRow, Request } from "./types";
+import type { HandPage, HandRow, Report, Request } from "./types";
 
 afterEach(() => {
   cleanup();
@@ -64,8 +65,86 @@ const row = (id: number, position: string): HandRow => ({
   reviewed: false,
   sort_value: id,
 });
+const report = (rakeback = "0"): Report => ({
+  groups_truncated: false,
+  hands: 2,
+  net: "0.10",
+  currency: "USD",
+  net_bb: 5,
+  bb100: 250,
+  sd: "0.06",
+  nsd: "0.04",
+  adjusted: "0.10",
+  economics: {
+    personal_rake: "0.03",
+    personal_jackpot: "0.01",
+    rakeback,
+    net_after_rakeback: rakeback === "0" ? "0.10" : "0.20",
+    scope_ready: true,
+    reason: null,
+    profile: "natural8-hero",
+    profile_count: 1,
+    entries:
+      rakeback === "0"
+        ? []
+        : [{ id: 1, date: "2026-12-09", amount: rakeback, note: "Gems" }],
+  },
+  stats: [],
+  groups: [],
+  coverage: { valid: 2, quarantined: 0 },
+  ev: { complete: 0, pending: 0, excluded: 0, reasons: {} },
+  stats_version: "test",
+});
 
 describe("UI request and storage regressions", () => {
+  it("records realized rakeback and shows the post-rakeback result", async () => {
+    const requests = delayedFetch();
+    render(
+      <Overview
+        filter={{ currency: "USD" }}
+        revision={0}
+        drill={vi.fn()}
+        onImport={vi.fn()}
+        hasHands
+        issueOnly={false}
+        showIssues={vi.fn()}
+        clearFilters={vi.fn()}
+        compare={null}
+        setCompare={vi.fn()}
+      />,
+    );
+    await act(async () => respond(requests[0], report()));
+    expect(screen.getByText("個人抽水（估算）")).toBeTruthy();
+    expect(screen.getByText("Jackpot 費（估算）")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("實收金額"), {
+      target: { value: "0.10" },
+    });
+    fireEvent.change(screen.getByLabelText("備註（可選）"), {
+      target: { value: "Gems" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "記錄返水" }));
+    await waitFor(() =>
+      expect(requests.some(({ body }) => body.op === "add_rakeback")).toBe(
+        true,
+      ),
+    );
+    const add = requests.find(({ body }) => body.op === "add_rakeback")!;
+    expect(add.body).toMatchObject({
+      op: "add_rakeback",
+      profile: "natural8-hero",
+      currency: "USD",
+      amount: "0.10",
+      note: "Gems",
+    });
+    await act(async () => respond(add, { id: 1, amount: "0.1" }));
+    await waitFor(() => expect(requests.at(-1)?.body.op).toBe("overview"));
+    await act(async () => respond(requests.at(-1)!, report("0.10")));
+    expect(screen.getByText("返水後淨收益")).toBeTruthy();
+    expect(
+      screen.getByText("返水後淨收益").parentElement?.textContent,
+    ).toContain("0.20");
+  });
+
   it("switches tournaments to chips and restores a cash currency when selecting cash", async () => {
     const requests = delayedFetch();
     const storage = new Map<string, string>();

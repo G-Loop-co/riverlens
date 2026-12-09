@@ -83,6 +83,16 @@ pub enum Request {
         filter: Filter,
         group: Option<String>,
     },
+    AddRakeback {
+        profile: String,
+        currency: String,
+        date: String,
+        amount: String,
+        note: Option<String>,
+    },
+    DeleteRakeback {
+        id: i64,
+    },
     Hands {
         filter: Filter,
         sort: Option<String>,
@@ -403,6 +413,28 @@ impl Service {
                 let report = store::report(&tx, &filter, group.as_deref().unwrap_or("date"))?;
                 tx.commit()?;
                 Ok(report)
+            }
+            Request::AddRakeback {
+                profile,
+                currency,
+                date,
+                amount,
+                note,
+            } => {
+                let _lock = self.writer.lock().unwrap();
+                store::add_rakeback(
+                    &c,
+                    &profile,
+                    &currency,
+                    &date,
+                    &amount,
+                    note.as_deref().unwrap_or(""),
+                )
+            }
+            Request::DeleteRakeback { id } => {
+                let _lock = self.writer.lock().unwrap();
+                store::delete_rakeback(&c, id)?;
+                Ok(json!({"deleted":true,"id":id}))
             }
             Request::Hands {
                 filter,
