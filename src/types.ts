@@ -65,6 +65,27 @@ export interface Group {
   nsd: Money;
   adjusted: Money;
 }
+export interface CashRewardEntry {
+  id: number;
+  date: string;
+  rakeback: Money;
+  jackpot: Money;
+  activity: Money;
+  total: Money;
+  note: string;
+}
+export interface CashRewards {
+  rakeback: Money;
+  jackpot: Money;
+  activity: Money;
+  total: Money | null;
+  actual_cash_profit: Money | null;
+  scope_ready: boolean;
+  reason: "hand_filter" | "multiple_profiles" | null;
+  profile: string | null;
+  profile_count: number;
+  entries: CashRewardEntry[];
+}
 export interface Report {
   groups_truncated: boolean;
   hands: number;
@@ -75,6 +96,7 @@ export interface Report {
   sd: Money;
   nsd: Money;
   adjusted: Money;
+  cash_rewards: CashRewards;
   stats: Stat[];
   groups: Group[];
   coverage: Record<string, number>;
@@ -281,6 +303,17 @@ export type Request =
   | { op: "review_dashboard"; filter: Filter }
   | { op: "review_blind_spot"; filter: Filter; open_bb: string }
   | { op: "overview"; filter: Filter; group?: string }
+  | {
+      op: "add_cash_reward";
+      profile: string;
+      currency: string;
+      date: string;
+      rakeback: string;
+      jackpot: string;
+      activity: string;
+      note?: string;
+    }
+  | { op: "delete_cash_reward"; id: number }
   | {
       op: "hands";
       filter: Filter;

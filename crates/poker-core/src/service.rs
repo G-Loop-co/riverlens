@@ -83,6 +83,18 @@ pub enum Request {
         filter: Filter,
         group: Option<String>,
     },
+    AddCashReward {
+        profile: String,
+        currency: String,
+        date: String,
+        rakeback: String,
+        jackpot: String,
+        activity: String,
+        note: Option<String>,
+    },
+    DeleteCashReward {
+        id: i64,
+    },
     Hands {
         filter: Filter,
         sort: Option<String>,
@@ -403,6 +415,34 @@ impl Service {
                 let report = store::report(&tx, &filter, group.as_deref().unwrap_or("date"))?;
                 tx.commit()?;
                 Ok(report)
+            }
+            Request::AddCashReward {
+                profile,
+                currency,
+                date,
+                rakeback,
+                jackpot,
+                activity,
+                note,
+            } => {
+                let _lock = self.writer.lock().unwrap();
+                store::add_cash_reward(
+                    &c,
+                    store::NewCashReward {
+                        profile: &profile,
+                        currency: &currency,
+                        date: &date,
+                        rakeback: &rakeback,
+                        jackpot: &jackpot,
+                        activity: &activity,
+                        note: note.as_deref().unwrap_or(""),
+                    },
+                )
+            }
+            Request::DeleteCashReward { id } => {
+                let _lock = self.writer.lock().unwrap();
+                store::delete_cash_reward(&c, id)?;
+                Ok(json!({"deleted":true,"id":id}))
             }
             Request::Hands {
                 filter,

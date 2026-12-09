@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useMemo, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import {
   ArrowDownRight,
   ArrowRight,
@@ -7,7 +7,9 @@ import {
   CaretRight,
   DownloadSimple,
   Info,
+  Plus,
   PushPin,
+  Trash,
   X,
 } from "@phosphor-icons/react";
 import {
@@ -26,6 +28,18 @@ import { currencySymbol, decimal, EV_REASONS, money, number } from "../format";
 import { Empty, ErrorBanner, Signed, Skeleton } from "./UI";
 import { CoreStats } from "./CoreStats";
 import { readPreference, writePreference } from "../preferences";
+
+function hongKongDate() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Hong_Kong",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const value = (type: string) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("year")}-${value("month")}-${value("day")}`;
+}
 
 export function Overview({
   filter,
@@ -59,6 +73,14 @@ export function Overview({
   });
   const [exportStatus, setExportStatus] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [cashRewardRevision, setCashRewardRevision] = useState(0);
+  const [rewardDate, setRewardDate] = useState(hongKongDate);
+  const [rewardRakeback, setRewardRakeback] = useState("");
+  const [rewardJackpot, setRewardJackpot] = useState("");
+  const [rewardActivity, setRewardActivity] = useState("");
+  const [rewardNote, setRewardNote] = useState("");
+  const [rewardStatus, setRewardStatus] = useState("");
+  const [savingReward, setSavingReward] = useState(false);
   async function exportReport() {
     if (exporting) return;
     setExporting(true);
@@ -95,14 +117,17 @@ export function Overview({
     nsd: false,
     adjusted: true,
   });
-  const data = useRpc<Report>({ op: "overview", filter, group }, revision);
+  const data = useRpc<Report>(
+    { op: "overview", filter, group },
+    revision + cashRewardRevision,
+  );
   const graph = useRpc<Report>(
     group === "date" ? null : { op: "overview", filter, group: "date" },
-    revision,
+    revision + cashRewardRevision,
   );
   const pinned = useRpc<Report>(
     compare ? { op: "overview", filter: compare, group } : null,
-    revision,
+    revision + cashRewardRevision,
   );
   const report = data.data;
   const chart = useMemo(() => {
@@ -116,6 +141,60 @@ export function Overview({
   }, [report, graph.data, group]);
   if (data.error) return <ErrorBanner>{data.error}</ErrorBanner>;
   if (!report) return <Skeleton rows={6} />;
+  async function addCashReward(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!report || savingReward || !report.cash_rewards.scope_ready) return;
+    const profile = filter.profile || report.cash_rewards.profile;
+    const values = [rewardRakeback, rewardJackpot, rewardActivity].map(
+      (value) => (value.trim() ? Number(value) : 0),
+    );
+    if (
+      !profile ||
+      values.some((value) => !Number.isFinite(value) || value < 0) ||
+      values.every((value) => value === 0)
+    ) {
+      setRewardStatus(t("請輸入至少一項有效的獎勵金額。"));
+      return;
+    }
+    setSavingReward(true);
+    setRewardStatus("");
+    try {
+      await api({
+        op: "add_cash_reward",
+        profile,
+        currency: report.currency,
+        date: rewardDate,
+        rakeback: rewardRakeback.trim() || "0",
+        jackpot: rewardJackpot.trim() || "0",
+        activity: rewardActivity.trim() || "0",
+        note: rewardNote.trim() || undefined,
+      });
+      setRewardRakeback("");
+      setRewardJackpot("");
+      setRewardActivity("");
+      setRewardNote("");
+      setRewardStatus(t("現金獎勵已記錄。"));
+      setCashRewardRevision((value) => value + 1);
+    } catch (error) {
+      setRewardStatus(errorText(error));
+    } finally {
+      setSavingReward(false);
+    }
+  }
+  async function deleteCashReward(id: number) {
+    if (savingReward) return;
+    setSavingReward(true);
+    setRewardStatus("");
+    try {
+      await api({ op: "delete_cash_reward", id });
+      setRewardStatus(t("現金獎勵紀錄已刪除。"));
+      setCashRewardRevision((value) => value + 1);
+    } catch (error) {
+      setRewardStatus(errorText(error));
+    } finally {
+      setSavingReward(false);
+    }
+  }
   if (!report.hands)
     return (
       <>
@@ -252,6 +331,180 @@ export function Overview({
           </small>
         </div>
       </div>
+      {report.currency !== "CHIPS" && (
+        <section className="panel cash-reward-panel">
+          <div className="panel-heading">
+            <div>
+              <span className="section-kicker">{t("CASH REWARDS")}</span>
+              <h2>{t("現金獎勵與實際收益")}</h2>
+            </div>
+            <span className="subtle-badge">{report.currency}</span>
+          </div>
+          <div className="cash-reward-grid">
+            <div className="cash-reward-metric">
+              <span>{t("返水實收")}</span>
+              <strong>
+                {currencySymbol(report.currency)}
+                {money(report.cash_rewards.rakeback)}
+              </strong>
+            </div>
+            <div className="cash-reward-metric">
+              <span>{t("Jackpot 獎勵")}</span>
+              <strong>
+                {currencySymbol(report.currency)}
+                {money(report.cash_rewards.jackpot)}
+              </strong>
+            </div>
+            <div className="cash-reward-metric">
+              <span>{t("活動獎勵")}</span>
+              <strong>
+                {currencySymbol(report.currency)}
+                {money(report.cash_rewards.activity)}
+              </strong>
+            </div>
+            <div className="cash-reward-metric emphasis">
+              <span>{t("實際現金收益")}</span>
+              <strong>
+                {currencySymbol(report.currency)}
+                {money(report.cash_rewards.actual_cash_profit, true)}
+              </strong>
+              <small>{t("牌局盈虧＋現金獎勵")}</small>
+            </div>
+          </div>
+          <div className="cash-reward-area">
+            {report.cash_rewards.scope_ready ? (
+              <form className="cash-reward-form" onSubmit={addCashReward}>
+                <label>
+                  <span>{t("獎勵日期")}</span>
+                  <input
+                    type="date"
+                    value={rewardDate}
+                    onChange={(event) => setRewardDate(event.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  <span>{t("返水")}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={rewardRakeback}
+                    onChange={(event) => setRewardRakeback(event.target.value)}
+                    placeholder="0.00"
+                  />
+                </label>
+                <label>
+                  <span>{t("Jackpot")}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={rewardJackpot}
+                    onChange={(event) => setRewardJackpot(event.target.value)}
+                    placeholder="0.00"
+                  />
+                </label>
+                <label>
+                  <span>{t("活動")}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={rewardActivity}
+                    onChange={(event) => setRewardActivity(event.target.value)}
+                    placeholder="0.00"
+                  />
+                </label>
+                <label className="cash-reward-note">
+                  <span>{t("備註（可選）")}</span>
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={rewardNote}
+                    onChange={(event) => setRewardNote(event.target.value)}
+                    placeholder={t("例如：Gems、BBJ、排行榜")}
+                  />
+                </label>
+                <button
+                  className="button primary"
+                  type="submit"
+                  disabled={savingReward}
+                >
+                  <Plus size={15} />
+                  {t("記錄獎勵")}
+                </button>
+              </form>
+            ) : (
+              <p className="cash-reward-scope">
+                {t(
+                  "獎勵按日期及帳戶入帳；清除位置、盲注或牌局等手牌篩選後才可配對。",
+                )}
+              </p>
+            )}
+            {rewardStatus && (
+              <p className="cash-reward-status" role="status">
+                {rewardStatus}
+              </p>
+            )}
+            {report.cash_rewards.scope_ready &&
+              report.cash_rewards.entries.length > 0 && (
+                <div className="cash-reward-list" aria-label={t("獎勵紀錄")}>
+                  {report.cash_rewards.entries.map((entry) => (
+                    <div key={entry.id}>
+                      <span>{entry.date}</span>
+                      <div className="cash-reward-parts">
+                        {Number(entry.rakeback) > 0 && (
+                          <small>
+                            {t("返水")} {currencySymbol(report.currency)}
+                            {money(entry.rakeback)}
+                          </small>
+                        )}
+                        {Number(entry.jackpot) > 0 && (
+                          <small>
+                            Jackpot {currencySymbol(report.currency)}
+                            {money(entry.jackpot)}
+                          </small>
+                        )}
+                        {Number(entry.activity) > 0 && (
+                          <small>
+                            {t("活動")} {currencySymbol(report.currency)}
+                            {money(entry.activity)}
+                          </small>
+                        )}
+                      </div>
+                      <strong>
+                        {currencySymbol(report.currency)}
+                        {money(entry.total)}
+                      </strong>
+                      <small className="cash-reward-entry-note">
+                        {entry.note || t("無備註")}
+                      </small>
+                      <button
+                        className="icon-button"
+                        type="button"
+                        aria-label={`${t("刪除獎勵紀錄")} ${entry.date}`}
+                        title={t("刪除獎勵紀錄")}
+                        disabled={savingReward}
+                        onClick={() => void deleteCashReward(entry.id)}
+                      >
+                        <Trash size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+          </div>
+          <p className="cash-reward-footnote">
+            {t(
+              "牌局盈虧保留原算法；手動獎勵只加一次，不計算或另扣抽水與 Jackpot 成本。",
+            )}
+          </p>
+        </section>
+      )}
       {compare && (
         <div className="comparison-bar">
           <PushPin size={17} weight="fill" />

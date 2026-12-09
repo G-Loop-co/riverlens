@@ -232,3 +232,107 @@ fn database_idempotence_filters_notes_and_backup() {
         20
     );
 }
+
+#[test]
+fn cash_rewards_are_categorized_and_added_to_hand_net() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rewards.db");
+    store::init(&path).unwrap();
+    let mut c = store::open(&path).unwrap();
+    let hand = parser::parse(&fixtures::cash_hand(1), &Profile::default()).unwrap();
+    let date = hand.local_time[..10].to_string();
+    store::insert_batch(&mut c, "test", "rewards.txt", std::slice::from_ref(&hand)).unwrap();
+    store::add_cash_reward(
+        &c,
+        store::NewCashReward {
+            profile: &hand.profile,
+            currency: &hand.currency,
+            date: &date,
+            rakeback: "1.00",
+            jackpot: "2.00",
+            activity: "3.00",
+            note: "Gems, BBJ and Rank",
+        },
+    )
+    .unwrap();
+
+    let report = store::report(&c, &Filter::default(), "date").unwrap();
+    assert_eq!(report["cash_rewards"]["rakeback"], "1.00");
+    assert_eq!(report["cash_rewards"]["jackpot"], "2.00");
+    assert_eq!(report["cash_rewards"]["activity"], "3.00");
+    assert_eq!(report["cash_rewards"]["total"], "6.00");
+    assert_eq!(
+        report["cash_rewards"]["actual_cash_profit"],
+        money::format(hand.net + money::parse("6").unwrap())
+    );
+    assert_eq!(report["cash_rewards"]["scope_ready"], true);
+
+    let scoped = store::report(
+        &c,
+        &Filter {
+            position: Some(hand.position.clone()),
+            ..Filter::default()
+        },
+        "date",
+    )
+    .unwrap();
+    assert_eq!(scoped["cash_rewards"]["scope_ready"], false);
+    assert_eq!(
+        scoped["cash_rewards"]["actual_cash_profit"],
+        serde_json::Value::Null
+    );
+
+    let id = report["cash_rewards"]["entries"][0]["id"].as_i64().unwrap();
+    store::delete_cash_reward(&c, id).unwrap();
+    let cleared = store::report(&c, &Filter::default(), "date").unwrap();
+    assert_eq!(cleared["cash_rewards"]["total"], "0.00");
+    assert_eq!(
+        cleared["cash_rewards"]["actual_cash_profit"],
+        money::format(hand.net)
+    );
+}
+
+#[test]
+fn legacy_reward_entries_migrate_once_by_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("legacy-rewards.db");
+    store::init(&path).unwrap();
+    let c = store::open(&path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE rakeback_entries(id INTEGER PRIMARY KEY,profile TEXT NOT NULL,currency TEXT NOT NULL,received_on TEXT NOT NULL,amount INTEGER NOT NULL,note TEXT NOT NULL,created_at INTEGER NOT NULL);
+         INSERT INTO rakeback_entries VALUES(1,'natural8-hero','USD','2026-12-09',1000000,'Gems',1);
+         INSERT INTO rakeback_entries VALUES(2,'natural8-hero','USD','2026-12-09',2000000,'Jackpot',1);
+         INSERT INTO rakeback_entries VALUES(3,'natural8-hero','USD','2026-12-09',3000000,'Rank',1);
+         DELETE FROM metadata WHERE key='cash_rewards_legacy_v1';",
+    )
+    .unwrap();
+    drop(c);
+
+    store::init(&path).unwrap();
+    store::init(&path).unwrap();
+    let c = store::open(&path).unwrap();
+    let rows = c
+        .prepare(
+            "SELECT legacy_id,rakeback,jackpot,activity FROM cash_reward_entries ORDER BY legacy_id",
+        )
+        .unwrap()
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            (1, 1_000_000, 0, 0),
+            (2, 0, 2_000_000, 0),
+            (3, 0, 0, 3_000_000)
+        ]
+    );
+}
