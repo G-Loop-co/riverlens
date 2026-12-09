@@ -12,10 +12,10 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%28Apple%20Silicon%20%26%20Intel%29-blue)
 ![Runtime](https://img.shields.io/badge/runtime-offline%20first-2f6f4f)
 
-**[⬇️ 下载 RiverLens v0.7.0](https://github.com/G-Loop-co/riverlens/releases/latest)** ·
+**[⬇️ 下载 RiverLens v0.7.1](https://github.com/G-Loop-co/riverlens/releases/latest)** ·
 Windows 安装档 · macOS Apple Silicon · macOS Intel
 
-<sub>macOS 版本为 ad-hoc 签章，未经 Apple notarization。[发布说明](docs/release-v0.7.0.md)。</sub>
+<sub>macOS 版本为 ad-hoc 签章，未经 Apple notarization。[发布说明](docs/release-v0.7.1.md)。</sub>
 
 ![RiverLens 总览 — 合成资料](docs/screenshots/overview-zh-CN.jpg)
 
@@ -59,9 +59,9 @@ Windows 安装档 · macOS Apple Silicon · macOS Intel
 
 </details>
 
-## v0.7.0 新功能
+## v0.7.1 新功能
 
-六项现金桌指标提供离线参考区间。可从位置统计打开手牌回放，之后的正式版可在应用内更新。
+牌局样本现在完整纳入每个级别所有 2–6 人手牌；Natural8 Rush Cash Drop 可正常导入；总览也分开显示抽水、Jackpot 与实际回赠（rakeback）。
 
 ## v0.6.3 新功能
 

@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+## v0.7.1 — 2026-12-09 — Complete review samples and accounting
+
 - Include every 2–6 player cash hand in review cohorts, regardless of table layout. Persist table size for new hands and backfill it from existing stored hand payloads without reimporting.
+- Support Natural8 Rush Cash Drop records without charging a player or creating a false pot mismatch.
+- Report rake, jackpot and realized rakeback with post-rakeback personal results.
 
 ## v0.7.0
 
