@@ -14,9 +14,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PERSONAL_COSTS_MARKER: &str = "personal_costs_v1";
-const PERSONAL_ROLLUPS_MARKER: &str = "personal_cost_rollups_v1";
-
 pub fn open(path: &Path) -> Result<Connection> {
     if let Some(p) = path.parent() {
         std::fs::create_dir_all(p)?;
@@ -44,23 +41,6 @@ fn stat_names() -> Vec<String> {
         .flat_map(|(k, _, _)| [format!("{k}_n"), format!("{k}_d")])
         .collect()
 }
-
-fn has_column(c: &Connection, table: &str, column: &str) -> Result<bool> {
-    Ok(c.query_row(
-        &format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name=?1)"),
-        [column],
-        |r| r.get(0),
-    )?)
-}
-
-fn metadata_ready(c: &Connection, key: &str) -> Result<bool> {
-    Ok(c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM metadata WHERE key=?1)",
-        [key],
-        |r| r.get(0),
-    )?)
-}
-
 pub fn init(path: &Path) -> Result<()> {
     let c = open(path)?;
     c.execute_batch(&format!("
@@ -76,7 +56,6 @@ pub fn init(path: &Path) -> Result<()> {
         hero_stack_bb REAL NOT NULL, effective_bb REAL, flop_players INTEGER NOT NULL,
         texture TEXT NOT NULL, paired INTEGER NOT NULL, high_card TEXT NOT NULL,
         net INTEGER NOT NULL, net_bb REAL NOT NULL, showdown INTEGER NOT NULL,
-        personal_rake INTEGER NOT NULL DEFAULT 0, personal_jackpot INTEGER NOT NULL DEFAULT 0,
         status TEXT NOT NULL, ev_status TEXT NOT NULL, ev_reason TEXT, adjusted_net INTEGER, equity REAL,
         session TEXT NOT NULL, {stats},
         UNIQUE(profile,hand_id));
@@ -101,17 +80,7 @@ pub fn init(path: &Path) -> Result<()> {
       CREATE TABLE IF NOT EXISTS import_issues(id INTEGER PRIMARY KEY,job TEXT NOT NULL,source_file TEXT NOT NULL,hand_id TEXT,code TEXT NOT NULL,message TEXT NOT NULL,raw BLOB);
       CREATE TABLE IF NOT EXISTS equity_cache(key TEXT PRIMARY KEY,equity REAL NOT NULL);
       CREATE TABLE IF NOT EXISTS equity_results(key TEXT PRIMARY KEY,equity REAL NOT NULL,adjusted_net INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS rakeback_entries(
-        id INTEGER PRIMARY KEY,
-        profile TEXT NOT NULL,
-        currency TEXT NOT NULL,
-        received_on TEXT NOT NULL,
-        amount INTEGER NOT NULL,
-        note TEXT NOT NULL DEFAULT '',
-        created_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS rakeback_period ON rakeback_entries(profile,currency,received_on,id);
-      CREATE TABLE IF NOT EXISTS rollups(dimension TEXT NOT NULL,value TEXT NOT NULL,profile TEXT NOT NULL,currency TEXT NOT NULL,hands INTEGER NOT NULL,net INTEGER NOT NULL,net_bb REAL NOT NULL,sd INTEGER NOT NULL,nsd INTEGER NOT NULL,personal_rake INTEGER NOT NULL DEFAULT 0,personal_jackpot INTEGER NOT NULL DEFAULT 0,{stats},PRIMARY KEY(dimension,value,profile,currency));
+      CREATE TABLE IF NOT EXISTS rollups(dimension TEXT NOT NULL,value TEXT NOT NULL,profile TEXT NOT NULL,currency TEXT NOT NULL,hands INTEGER NOT NULL,net INTEGER NOT NULL,net_bb REAL NOT NULL,sd INTEGER NOT NULL,nsd INTEGER NOT NULL,{stats},PRIMARY KEY(dimension,value,profile,currency));
     ",stats=stat_columns()))?;
     let version: String = c.query_row(
         "SELECT value FROM metadata WHERE key='schema_version'",
@@ -168,55 +137,6 @@ pub fn init(path: &Path) -> Result<()> {
     }
     backfill_table_sizes(&c)?;
     c.execute_batch("CREATE INDEX IF NOT EXISTS hand_review_cohort ON hands(status,max_seats,game,currency,stakes,position);")?;
-    let missing_hand_costs =
-        !has_column(&c, "hands", "personal_rake")? || !has_column(&c, "hands", "personal_jackpot")?;
-    if missing_hand_costs {
-        let populated: bool =
-            c.query_row("SELECT EXISTS(SELECT 1 FROM hands)", [], |r| r.get(0))?;
-        if populated {
-            backup(
-                &c,
-                &path.with_file_name(format!(
-                    "before-personal-costs-{}.db",
-                    chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
-                )),
-            )?;
-        }
-        if !has_column(&c, "hands", "personal_rake")? {
-            c.execute_batch(
-                "ALTER TABLE hands ADD COLUMN personal_rake INTEGER NOT NULL DEFAULT 0;",
-            )?;
-        }
-        if !has_column(&c, "hands", "personal_jackpot")? {
-            c.execute_batch(
-                "ALTER TABLE hands ADD COLUMN personal_jackpot INTEGER NOT NULL DEFAULT 0;",
-            )?;
-        }
-    }
-    if !has_column(&c, "rollups", "personal_rake")? {
-        c.execute_batch(
-            "ALTER TABLE rollups ADD COLUMN personal_rake INTEGER NOT NULL DEFAULT 0;",
-        )?;
-    }
-    if !has_column(&c, "rollups", "personal_jackpot")? {
-        c.execute_batch(
-            "ALTER TABLE rollups ADD COLUMN personal_jackpot INTEGER NOT NULL DEFAULT 0;",
-        )?;
-    }
-    if !metadata_ready(&c, PERSONAL_COSTS_MARKER)? {
-        backfill_personal_costs(&c)?;
-        c.execute(
-            "INSERT OR REPLACE INTO metadata VALUES(?1,'1')",
-            [PERSONAL_COSTS_MARKER],
-        )?;
-    }
-    if !metadata_ready(&c, PERSONAL_ROLLUPS_MARKER)? {
-        rebuild_rollups(&c)?;
-        c.execute(
-            "INSERT OR REPLACE INTO metadata VALUES(?1,'1')",
-            [PERSONAL_ROLLUPS_MARKER],
-        )?;
-    }
     crate::study::init(&c)?;
     c.execute("INSERT INTO metadata(key,value) VALUES('study_index_version',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [crate::study::decision::INDEX_VERSION])?;
     crate::agent::init(&c)?;
@@ -267,7 +187,7 @@ fn ensure_session_rollups(c: &Connection) -> Result<()> {
             .collect::<Vec<_>>()
             .join(",");
         let tx = c.unchecked_transaction()?;
-        tx.execute(&format!("INSERT OR REPLACE INTO rollups(dimension,value,profile,currency,hands,net,net_bb,sd,nsd,personal_rake,personal_jackpot,{}) SELECT '{dimension}',{value},profile,currency,COUNT(*),SUM(net),SUM(net_bb),SUM(CASE WHEN showdown=1 THEN net ELSE 0 END),SUM(CASE WHEN showdown=0 THEN net ELSE 0 END),SUM(personal_rake),SUM(personal_jackpot),{sums} FROM hands WHERE status='valid' GROUP BY {value},profile,currency", names.join(",")), [])?;
+        tx.execute(&format!("INSERT OR REPLACE INTO rollups(dimension,value,profile,currency,hands,net,net_bb,sd,nsd,{}) SELECT '{dimension}',{value},profile,currency,COUNT(*),SUM(net),SUM(net_bb),SUM(CASE WHEN showdown=1 THEN net ELSE 0 END),SUM(CASE WHEN showdown=0 THEN net ELSE 0 END),{sums} FROM hands WHERE status='valid' GROUP BY {value},profile,currency", names.join(",")), [])?;
         tx.execute("INSERT OR REPLACE INTO metadata VALUES(?1,'1')", [marker])?;
         tx.commit()?;
     }
@@ -324,129 +244,6 @@ fn backfill_table_sizes(c: &Connection) -> Result<()> {
     tx.commit()?;
     Ok(())
 }
-
-fn attributed_fee(fee: Option<&String>, hero: i64, total: i64) -> Result<i64> {
-    let Some(fee) = fee else {
-        return Ok(0);
-    };
-    let fee = money::parse(fee).context("invalid table fee")?;
-    anyhow::ensure!(fee >= 0, "negative table fee");
-    if fee == 0 || hero == 0 || total == 0 {
-        return Ok(0);
-    }
-    anyhow::ensure!(
-        hero <= total,
-        "Hero contribution exceeds player contributions"
-    );
-    let numerator = i128::from(fee) * i128::from(hero);
-    let rounded = (numerator + i128::from(total) / 2) / i128::from(total);
-    i64::try_from(rounded).context("attributed fee overflow")
-}
-
-fn personal_costs(h: &Hand) -> Result<(i64, i64)> {
-    let mut contributions = BTreeMap::<u8, i64>::new();
-    for action in &h.actions {
-        let Some(actor) = action.actor else {
-            continue;
-        };
-        match action.kind.as_str() {
-            "small_blind" | "big_blind" | "dead_blind" | "ante" | "straddle" | "call" | "bet"
-            | "raise" => {
-                *contributions.entry(actor).or_default() += action.amount;
-            }
-            "return" => {
-                *contributions.entry(actor).or_default() -= action.amount;
-            }
-            _ => {}
-        }
-    }
-    let total: i64 = contributions.values().sum();
-    let hero = contributions.get(&h.hero_seat).copied().unwrap_or(0);
-    anyhow::ensure!(total >= 0 && hero >= 0, "negative contribution ledger");
-    Ok((
-        attributed_fee(h.fees.get("Rake"), hero, total)?,
-        attributed_fee(h.fees.get("Jackpot"), hero, total)?,
-    ))
-}
-
-fn backfill_personal_costs(c: &Connection) -> Result<()> {
-    let rows = {
-        let mut statement = c.prepare(
-            "SELECT h.id,h.hand_id,p.detail FROM hands h JOIN hand_payload p ON p.hand=h.id",
-        )?;
-        let rows = statement
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Vec<u8>>(2)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        rows
-    };
-    let tx = c.unchecked_transaction()?;
-    {
-        let mut update =
-            tx.prepare_cached("UPDATE hands SET personal_rake=?1,personal_jackpot=?2 WHERE id=?3")?;
-        for (id, hand_id, payload) in rows {
-            let decoded =
-                unpack(&payload).with_context(|| format!("decode hand payload {hand_id}"))?;
-            let hand: Hand = serde_json::from_slice(&decoded)
-                .with_context(|| format!("parse hand payload {hand_id}"))?;
-            let (rake, jackpot) = personal_costs(&hand)
-                .with_context(|| format!("attribute fees for hand {hand_id}"))?;
-            update.execute(params![rake, jackpot, id])?;
-        }
-    }
-    tx.commit()?;
-    Ok(())
-}
-
-fn rebuild_rollups(c: &Connection) -> Result<()> {
-    let names = stat_names();
-    let sums = names
-        .iter()
-        .map(|name| format!("SUM({name})"))
-        .collect::<Vec<_>>()
-        .join(",");
-    let tx = c.unchecked_transaction()?;
-    tx.execute("DELETE FROM rollups", [])?;
-    for (dimension, value) in [
-        ("all", "'all'".to_string()),
-        ("date", "local_date".into()),
-        ("position", "position".into()),
-        ("stakes", "stakes".into()),
-        ("game", "game".into()),
-        ("hand_class", "hand_class".into()),
-        ("session", "session".into()),
-        (
-            "slice",
-            "json_array(position,stakes,game,local_date)".into(),
-        ),
-    ] {
-        tx.execute(&format!(
-            "INSERT OR REPLACE INTO rollups(dimension,value,profile,currency,hands,net,net_bb,sd,nsd,personal_rake,personal_jackpot,{}) \
-             SELECT '{dimension}',{value},profile,currency,COUNT(*),SUM(net),SUM(net_bb),\
-             SUM(CASE WHEN showdown=1 THEN net ELSE 0 END),\
-             SUM(CASE WHEN showdown=0 THEN net ELSE 0 END),\
-             SUM(personal_rake),SUM(personal_jackpot),{sums} \
-             FROM hands WHERE status='valid' GROUP BY {value},profile,currency",
-            names.join(",")
-        ), [])?;
-    }
-    tx.execute(
-        "INSERT OR REPLACE INTO metadata VALUES('session_rollup_v1','1')",
-        [],
-    )?;
-    tx.execute(
-        "INSERT OR REPLACE INTO metadata VALUES('slice_rollup_v1','1')",
-        [],
-    )?;
-    tx.commit()?;
-    Ok(())
-}
-
 pub fn fingerprint(raw: &str) -> String {
     format!(
         "{:x}",
@@ -470,9 +267,9 @@ pub fn insert_batch(
 ) -> Result<BatchResult> {
     let tx = c.transaction()?;
     let mut result = BatchResult::default();
-    let base="profile,hand_id,fingerprint,source_file,played_at,local_date,currency,game,stakes,position,max_seats,player_count,pot_type,hand_class,hero_stack_bb,effective_bb,flop_players,texture,paired,high_card,net,net_bb,showdown,personal_rake,personal_jackpot,status,ev_status,ev_reason,adjusted_net,equity,session,tournament_id";
+    let base="profile,hand_id,fingerprint,source_file,played_at,local_date,currency,game,stakes,position,max_seats,player_count,pot_type,hand_class,hero_stack_bb,effective_bb,flop_players,texture,paired,high_card,net,net_bb,showdown,status,ev_status,ev_reason,adjusted_net,equity,session,tournament_id";
     let columns = format!("{base},{}", stat_names().join(","));
-    let placeholders = std::iter::repeat_n("?", 32 + STAT_DEFINITIONS.len() * 2)
+    let placeholders = std::iter::repeat_n("?", 30 + STAT_DEFINITIONS.len() * 2)
         .collect::<Vec<_>>()
         .join(",");
     let mut insert = tx.prepare_cached(&format!(
@@ -501,7 +298,6 @@ pub fn insert_batch(
         let stakes = format!("{}/{}", money::format(h.sb), money::format(h.bb));
         // Session is provenance-based, not inferred from a changing Rush table name.
         let session = format!("{}:{}", h.profile, source_file);
-        let (personal_rake, personal_jackpot) = personal_costs(h)?;
         let mut vals = vec![
             Sql::from(h.profile.clone()),
             Sql::from(h.id.clone()),
@@ -526,8 +322,6 @@ pub fn insert_batch(
             Sql::from(h.net),
             Sql::from(h.net as f64 / h.bb as f64),
             Sql::from(h.showdown as i64),
-            Sql::from(personal_rake),
-            Sql::from(personal_jackpot),
             Sql::from(h.status.clone()),
             Sql::from(h.ev_status.clone()),
             h.ev_reason.clone().map_or(Sql::Null, Sql::Text),
@@ -598,17 +392,15 @@ pub fn insert_batch(
                     h.profile.clone(),
                     h.currency.clone(),
                 ))
-                .or_insert_with(|| (vec![0; 7 + STAT_DEFINITIONS.len() * 2], 0.));
+                .or_insert_with(|| (vec![0; 5 + STAT_DEFINITIONS.len() * 2], 0.));
             g[0] += 1;
             g[1] += h.net;
             *bb += h.net as f64 / h.bb as f64;
             g[if h.showdown { 3 } else { 4 }] += h.net;
-            g[5] += personal_rake;
-            g[6] += personal_jackpot;
             for (i, (key, _, _)) in STAT_DEFINITIONS.iter().enumerate() {
                 let s = &h.stats[*key];
-                g[7 + i * 2] += s.numerator as i64;
-                g[8 + i * 2] += s.opportunities as i64;
+                g[5 + i * 2] += s.numerator as i64;
+                g[6 + i * 2] += s.opportunities as i64;
             }
         }
     }
@@ -622,8 +414,6 @@ pub fn insert_batch(
         "net_bb".into(),
         "sd".into(),
         "nsd".into(),
-        "personal_rake".into(),
-        "personal_jackpot".into(),
     ];
     names.extend(stat_names());
     let updates = names
@@ -889,132 +679,6 @@ fn report_stats(row: &rusqlite::Row<'_>) -> rusqlite::Result<Vec<Value>> {
         .collect()
 }
 
-struct EconomicsInput<'a> {
-    currency: &'a str,
-    profile: Option<&'a str>,
-    profile_count: usize,
-    net: i64,
-    personal_rake: i64,
-    personal_jackpot: i64,
-}
-
-fn economics(c: &Connection, f: &Filter, input: EconomicsInput<'_>) -> Result<Value> {
-    let basic = serde_json::to_value(f)?
-        .as_object()
-        .unwrap()
-        .iter()
-        .all(|(key, value)| {
-            value.is_null()
-                || matches!(
-                    key.as_str(),
-                    "profile" | "currency" | "timezone" | "date_from" | "date_to"
-                )
-                || (key == "status" && value == "valid")
-        });
-    let reason = if !basic {
-        Some("hand_filter")
-    } else if input.profile.is_none() || input.profile_count > 1 {
-        Some("multiple_profiles")
-    } else {
-        None
-    };
-    let mut entries = vec![];
-    let (rakeback, net_after_rakeback) = if reason.is_some() {
-        (None, None)
-    } else {
-        let profile = input.profile.context("missing rakeback profile")?;
-        let mut pred = "profile=? AND currency=?".to_string();
-        let mut vals = vec![Sql::Text(profile.into()), Sql::Text(input.currency.into())];
-        for (operator, date) in [(">=", &f.date_from), ("<=", &f.date_to)] {
-            if let Some(date) = date {
-                let normalized = NaiveDate::parse_from_str(date, "%Y-%m-%d")?
-                    .format("%Y-%m-%d")
-                    .to_string();
-                pred.push_str(&format!(" AND received_on{operator}?"));
-                vals.push(Sql::Text(normalized));
-            }
-        }
-        let total: i64 = c.query_row(
-            &format!("SELECT COALESCE(SUM(amount),0) FROM rakeback_entries WHERE {pred}"),
-            params_from_iter(vals.iter()),
-            |r| r.get(0),
-        )?;
-        let mut statement = c.prepare(&format!(
-            "SELECT id,received_on,amount,note FROM rakeback_entries WHERE {pred} \
-             ORDER BY received_on DESC,id DESC LIMIT 50"
-        ))?;
-        for row in statement.query_map(params_from_iter(vals.iter()), |r| {
-            Ok(json!({
-                "id":r.get::<_,i64>(0)?,
-                "date":r.get::<_,String>(1)?,
-                "amount":money::format(r.get(2)?),
-                "note":r.get::<_,String>(3)?,
-            }))
-        })? {
-            entries.push(row?);
-        }
-        (
-            Some(money::format(total)),
-            Some(money::format(input.net + total)),
-        )
-    };
-    Ok(json!({
-        "personal_rake":money::format(input.personal_rake),
-        "personal_jackpot":money::format(input.personal_jackpot),
-        "rakeback":rakeback,
-        "net_after_rakeback":net_after_rakeback,
-        "scope_ready":reason.is_none(),
-        "reason":reason,
-        "profile":input.profile,
-        "profile_count":input.profile_count,
-        "entries":entries,
-    }))
-}
-
-pub fn add_rakeback(
-    c: &Connection,
-    profile: &str,
-    currency: &str,
-    date: &str,
-    amount: &str,
-    note: &str,
-) -> Result<Value> {
-    let profile = profile.trim();
-    let currency = currency.trim().to_ascii_uppercase();
-    anyhow::ensure!(!profile.is_empty(), "profile required");
-    anyhow::ensure!(
-        !currency.is_empty() && currency.len() <= 12,
-        "invalid currency"
-    );
-    let received_on = NaiveDate::parse_from_str(date, "%Y-%m-%d")?
-        .format("%Y-%m-%d")
-        .to_string();
-    let amount = money::parse(amount)?;
-    anyhow::ensure!(amount > 0, "rakeback amount must be positive");
-    let note = note.trim();
-    anyhow::ensure!(note.chars().count() <= 200, "rakeback note is too long");
-    let created_at = chrono::Utc::now().timestamp();
-    c.execute(
-        "INSERT INTO rakeback_entries(profile,currency,received_on,amount,note,created_at) \
-         VALUES(?1,?2,?3,?4,?5,?6)",
-        params![profile, currency, received_on, amount, note, created_at],
-    )?;
-    Ok(json!({
-        "id":c.last_insert_rowid(),
-        "profile":profile,
-        "currency":currency,
-        "date":received_on,
-        "amount":money::format(amount),
-        "note":note,
-    }))
-}
-
-pub fn delete_rakeback(c: &Connection, id: i64) -> Result<()> {
-    let changed = c.execute("DELETE FROM rakeback_entries WHERE id=?1", [id])?;
-    anyhow::ensure!(changed == 1, "rakeback entry not found");
-    Ok(())
-}
-
 pub fn report(c: &Connection, f: &Filter, group: &str) -> Result<Value> {
     // Broad reports read exact incremental rollups, never decompress or scan HH payloads.
     let basic = serde_json::to_value(f)?
@@ -1056,37 +720,23 @@ pub fn report(c: &Connection, f: &Filter, group: &str) -> Result<Value> {
     let (coverage_pred, coverage_vals) = predicate(f, false)?;
     let from = "hands h";
     let stat_sql = stat_sums();
-    let sql=format!("SELECT COUNT(*),COALESCE(SUM(net),0),COALESCE(SUM(net_bb),0),COALESCE(SUM(CASE WHEN showdown=1 THEN net ELSE 0 END),0),COALESCE(SUM(CASE WHEN showdown=0 THEN net ELSE 0 END),0),COALESCE(SUM(COALESCE(adjusted_net,net)),0),COALESCE(SUM(personal_rake),0),COALESCE(SUM(personal_jackpot),0),SUM(ev_status='complete'),SUM(ev_status='pending'),SUM(ev_status='excluded'),{stat_sql} FROM {from} WHERE {pred}");
-    let (
-        count,
-        net,
-        net_bb,
-        sd,
-        nsd,
-        adj,
-        personal_rake,
-        personal_jackpot,
-        complete,
-        pending,
-        excluded,
-        stats,
-    ) = c.query_row(&sql, params_from_iter(vals.iter()), |r| {
-        let stats = report_stats(r)?;
-        Ok((
-            r.get::<_, i64>(0)?,
-            r.get::<_, i64>(1)?,
-            r.get::<_, f64>(2)?,
-            r.get::<_, i64>(3)?,
-            r.get::<_, i64>(4)?,
-            r.get::<_, i64>(5)?,
-            r.get::<_, i64>(6)?,
-            r.get::<_, i64>(7)?,
-            r.get::<_, Option<i64>>(8)?.unwrap_or(0),
-            r.get::<_, Option<i64>>(9)?.unwrap_or(0),
-            r.get::<_, Option<i64>>(10)?.unwrap_or(0),
-            stats,
-        ))
-    })?;
+    let sql=format!("SELECT COUNT(*),COALESCE(SUM(net),0),COALESCE(SUM(net_bb),0),COALESCE(SUM(CASE WHEN showdown=1 THEN net ELSE 0 END),0),COALESCE(SUM(CASE WHEN showdown=0 THEN net ELSE 0 END),0),COALESCE(SUM(COALESCE(adjusted_net,net)),0),SUM(ev_status='complete'),SUM(ev_status='pending'),SUM(ev_status='excluded'),{stat_sql} FROM {from} WHERE {pred}");
+    let (count, net, net_bb, sd, nsd, adj, complete, pending, excluded, stats) =
+        c.query_row(&sql, params_from_iter(vals.iter()), |r| {
+            let stats = report_stats(r)?;
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, f64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, Option<i64>>(6)?.unwrap_or(0),
+                r.get::<_, Option<i64>>(7)?.unwrap_or(0),
+                r.get::<_, Option<i64>>(8)?.unwrap_or(0),
+                stats,
+            ))
+        })?;
     let mut coverage = BTreeMap::new();
     let mut st = c.prepare(&format!(
         "SELECT status,COUNT(*) FROM {from} WHERE {coverage_pred} GROUP BY status"
@@ -1108,7 +758,7 @@ pub fn report(c: &Connection, f: &Filter, group: &str) -> Result<Value> {
         _ => "local_date",
     };
     let mut groups = vec![];
-    let mut st=c.prepare(&format!("SELECT {col},COUNT(*),SUM(net),SUM(net_bb),SUM(CASE WHEN showdown=1 THEN net ELSE 0 END),SUM(COALESCE(adjusted_net,net)),SUM(personal_rake),SUM(personal_jackpot) FROM {from} WHERE {pred} GROUP BY {col} ORDER BY {col} LIMIT 2001"))?;
+    let mut st=c.prepare(&format!("SELECT {col},COUNT(*),SUM(net),SUM(net_bb),SUM(CASE WHEN showdown=1 THEN net ELSE 0 END),SUM(COALESCE(adjusted_net,net)) FROM {from} WHERE {pred} GROUP BY {col} ORDER BY {col} LIMIT 2001"))?;
     for r in st.query_map(params_from_iter(vals.iter()), |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -1117,12 +767,10 @@ pub fn report(c: &Connection, f: &Filter, group: &str) -> Result<Value> {
             r.get::<_, f64>(3)?,
             r.get::<_, i64>(4)?,
             r.get::<_, i64>(5)?,
-            r.get::<_, i64>(6)?,
-            r.get::<_, i64>(7)?,
         ))
     })? {
-        let (key, n, net, bb, sd, adj, personal_rake, personal_jackpot) = r?;
-        groups.push(json!({"key":key,"hands":n,"net":money::format(net),"net_bb":bb,"bb100":bb/n as f64*100.,"sd":money::format(sd),"nsd":money::format(net-sd),"adjusted":money::format(adj),"personal_rake":money::format(personal_rake),"personal_jackpot":money::format(personal_jackpot)}));
+        let (key, n, net, bb, sd, adj) = r?;
+        groups.push(json!({"key":key,"hands":n,"net":money::format(net),"net_bb":bb,"bb100":bb/n as f64*100.,"sd":money::format(sd),"nsd":money::format(net-sd),"adjusted":money::format(adj)}));
     }
     let groups_truncated = groups.len() > 2000;
     groups.truncate(2000);
@@ -1137,32 +785,6 @@ pub fn report(c: &Connection, f: &Filter, group: &str) -> Result<Value> {
         currencies.len() <= 1,
         "Multiple currencies selected; choose one currency before viewing monetary results"
     );
-    let mut profiles = vec![];
-    let mut st = c.prepare(&format!("SELECT DISTINCT profile FROM {from} WHERE {pred}"))?;
-    for r in st.query_map(params_from_iter(vals.iter()), |r| r.get::<_, String>(0))? {
-        profiles.push(r?);
-    }
-    let economics_profile = f
-        .profile
-        .clone()
-        .or_else(|| (profiles.len() == 1).then(|| profiles[0].clone()));
-    let currency = currencies
-        .first()
-        .cloned()
-        .or_else(|| f.currency.clone())
-        .unwrap_or_else(|| "USD".into());
-    let economics = economics(
-        c,
-        f,
-        EconomicsInput {
-            currency: &currency,
-            profile: economics_profile.as_deref(),
-            profile_count: profiles.len(),
-            net,
-            personal_rake,
-            personal_jackpot,
-        },
-    )?;
     let mut reasons = BTreeMap::new();
     let mut st=c.prepare(&format!("SELECT ev_reason,COUNT(*) FROM {from} WHERE {pred} AND ev_status='excluded' GROUP BY ev_reason"))?;
     for r in st.query_map(params_from_iter(vals.iter()), |r| {
@@ -1172,7 +794,7 @@ pub fn report(c: &Connection, f: &Filter, group: &str) -> Result<Value> {
         reasons.insert(k, v);
     }
     Ok(
-        json!({"hands":count,"net":if currencies.len()<=1{Some(money::format(net))}else{None},"currency":currency,"net_bb":net_bb,"bb100":if count>0{net_bb/count as f64*100.}else{0.},"sd":money::format(sd),"nsd":money::format(nsd),"adjusted":money::format(adj),"economics":economics,"stats":stats,"groups":groups,"groups_truncated":groups_truncated,"coverage":coverage,"ev":{"complete":complete,"pending":pending,"excluded":excluded,"reasons":reasons},"stats_version":STATS_VERSION}),
+        json!({"hands":count,"net":if currencies.len()<=1{Some(money::format(net))}else{None},"currency":currencies.first().cloned().or_else(||f.currency.clone()).unwrap_or_else(||"USD".into()),"net_bb":net_bb,"bb100":if count>0{net_bb/count as f64*100.}else{0.},"sd":money::format(sd),"nsd":money::format(nsd),"adjusted":money::format(adj),"stats":stats,"groups":groups,"groups_truncated":groups_truncated,"coverage":coverage,"ev":{"complete":complete,"pending":pending,"excluded":excluded,"reasons":reasons},"stats_version":STATS_VERSION}),
     )
 }
 
@@ -1226,8 +848,8 @@ fn rollup_report(c: &Connection, f: &Filter, group: &str) -> Result<Value> {
         .first()
         .map(String::as_str)
         .unwrap_or(f.currency.as_deref().unwrap_or("USD"));
-    let sql=format!("SELECT COALESCE(SUM(hands),0),COALESCE(SUM(net),0),COALESCE(SUM(net_bb),0),COALESCE(SUM(sd),0),COALESCE(SUM(nsd),0),COALESCE(SUM(personal_rake),0),COALESCE(SUM(personal_jackpot),0),{sums} FROM rollups WHERE dimension='{dimension}' AND {pred}");
-    let (count, net, bb, sd, nsd, personal_rake, personal_jackpot, stats) =
+    let sql=format!("SELECT COALESCE(SUM(hands),0),COALESCE(SUM(net),0),COALESCE(SUM(net_bb),0),COALESCE(SUM(sd),0),COALESCE(SUM(nsd),0),{sums} FROM rollups WHERE dimension='{dimension}' AND {pred}");
+    let (count, net, bb, sd, nsd, stats) =
         c.query_row(&sql, params_from_iter(vals.iter()), |r| {
             let stats = report_stats(r)?;
             Ok((
@@ -1236,8 +858,6 @@ fn rollup_report(c: &Connection, f: &Filter, group: &str) -> Result<Value> {
                 r.get::<_, f64>(2)?,
                 r.get::<_, i64>(3)?,
                 r.get::<_, i64>(4)?,
-                r.get::<_, i64>(5)?,
-                r.get::<_, i64>(6)?,
                 stats,
             ))
         })?;
@@ -1277,7 +897,7 @@ fn rollup_report(c: &Connection, f: &Filter, group: &str) -> Result<Value> {
     } else {
         "value"
     };
-    let mut s=c.prepare(&format!("SELECT {grouped_value},SUM(hands),SUM(net),SUM(net_bb),SUM(sd),SUM(nsd),SUM(personal_rake),SUM(personal_jackpot) FROM rollups WHERE dimension=? AND {pred} GROUP BY {grouped_value} ORDER BY {grouped_value}"))?;
+    let mut s=c.prepare(&format!("SELECT {grouped_value},SUM(hands),SUM(net),SUM(net_bb),SUM(sd),SUM(nsd) FROM rollups WHERE dimension=? AND {pred} GROUP BY {grouped_value} ORDER BY {grouped_value}"))?;
     let mut args = vec![Sql::Text(if sliced { "slice" } else { group }.into())];
     args.extend(vals.clone());
     let mut rows = s.query(params_from_iter(args))?;
@@ -1287,36 +907,11 @@ fn rollup_report(c: &Connection, f: &Filter, group: &str) -> Result<Value> {
         let n: i64 = r.get(1)?;
         let result: i64 = r.get(2)?;
         let bb: f64 = r.get(3)?;
-        let personal_rake: i64 = r.get(6)?;
-        let personal_jackpot: i64 = r.get(7)?;
         let adj = result + delta_groups.get(&key).copied().unwrap_or(0);
-        groups.push(json!({"key":key,"hands":n,"net":money::format(result),"net_bb":bb,"bb100":bb/n as f64*100.,"sd":money::format(r.get(4)?),"nsd":money::format(r.get(5)?),"adjusted":money::format(adj),"personal_rake":money::format(personal_rake),"personal_jackpot":money::format(personal_jackpot)}));
+        groups.push(json!({"key":key,"hands":n,"net":money::format(result),"net_bb":bb,"bb100":bb/n as f64*100.,"sd":money::format(r.get(4)?),"nsd":money::format(r.get(5)?),"adjusted":money::format(adj)}));
     }
-    let mut profiles = vec![];
-    let mut profile_stmt = c.prepare(&format!(
-        "SELECT DISTINCT profile FROM rollups WHERE dimension='{dimension}' AND {pred} AND hands>0"
-    ))?;
-    for row in profile_stmt.query_map(params_from_iter(vals.iter()), |r| r.get::<_, String>(0))? {
-        profiles.push(row?);
-    }
-    let economics_profile = f
-        .profile
-        .clone()
-        .or_else(|| (profiles.len() == 1).then(|| profiles[0].clone()));
-    let economics = economics(
-        c,
-        f,
-        EconomicsInput {
-            currency,
-            profile: economics_profile.as_deref(),
-            profile_count: profiles.len(),
-            net,
-            personal_rake,
-            personal_jackpot,
-        },
-    )?;
     Ok(
-        json!({"hands":count,"net":money::format(net),"currency":currency,"net_bb":bb,"bb100":if count>0{bb/count as f64*100.}else{0.},"sd":money::format(sd),"nsd":money::format(nsd),"adjusted":money::format(net+delta),"economics":economics,"stats":stats,"groups":groups,"groups_truncated":false,"coverage":{"valid":count,"quarantined":excluded},"ev":{"complete":evcounts.get("complete").copied().unwrap_or(0),"pending":evcounts.get("pending").copied().unwrap_or(0),"excluded":evcounts.get("excluded").copied().unwrap_or(0),"reasons":reasons},"stats_version":STATS_VERSION}),
+        json!({"hands":count,"net":money::format(net),"currency":currency,"net_bb":bb,"bb100":if count>0{bb/count as f64*100.}else{0.},"sd":money::format(sd),"nsd":money::format(nsd),"adjusted":money::format(net+delta),"stats":stats,"groups":groups,"groups_truncated":false,"coverage":{"valid":count,"quarantined":excluded},"ev":{"complete":evcounts.get("complete").copied().unwrap_or(0),"pending":evcounts.get("pending").copied().unwrap_or(0),"excluded":evcounts.get("excluded").copied().unwrap_or(0),"reasons":reasons},"stats_version":STATS_VERSION}),
     )
 }
 
@@ -1601,7 +1196,7 @@ pub fn export(
     if let Some(report) = grouped {
         writeln!(
             file,
-            "group,hands,net,net_bb,bb_per_100,showdown,non_showdown,adjusted,personal_rake,personal_jackpot,currency"
+            "group,hands,net,net_bb,bb_per_100,showdown,non_showdown,adjusted,currency"
         )?;
         for row in report["groups"]
             .as_array()
@@ -1609,7 +1204,7 @@ pub fn export(
         {
             writeln!(
                 file,
-                "{},{},{},{},{},{},{},{},{},{},{}",
+                "{},{},{},{},{},{},{},{},{}",
                 csv(row["key"].as_str().unwrap_or("")),
                 row["hands"],
                 row["net"].as_str().unwrap_or(""),
@@ -1618,8 +1213,6 @@ pub fn export(
                 row["sd"].as_str().unwrap_or(""),
                 row["nsd"].as_str().unwrap_or(""),
                 row["adjusted"].as_str().unwrap_or(""),
-                row["personal_rake"].as_str().unwrap_or(""),
-                row["personal_jackpot"].as_str().unwrap_or(""),
                 csv(report["currency"].as_str().unwrap_or(""))
             )?;
             n += 1;

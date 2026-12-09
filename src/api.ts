@@ -16,8 +16,6 @@ export async function api<T>(request: Request): Promise<T> {
     "rebuild",
     "backup",
     "save_annotation",
-    "add_rakeback",
-    "delete_rakeback",
     "start_import",
     "resume_import",
     "import",

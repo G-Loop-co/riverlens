@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { type FormEvent, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowDownRight,
   ArrowRight,
@@ -7,9 +7,7 @@ import {
   CaretRight,
   DownloadSimple,
   Info,
-  Plus,
   PushPin,
-  Trash,
   X,
 } from "@phosphor-icons/react";
 import {
@@ -28,18 +26,6 @@ import { currencySymbol, decimal, EV_REASONS, money, number } from "../format";
 import { Empty, ErrorBanner, Signed, Skeleton } from "./UI";
 import { CoreStats } from "./CoreStats";
 import { readPreference, writePreference } from "../preferences";
-
-function hongKongDate() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Hong_Kong",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const value = (type: string) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return `${value("year")}-${value("month")}-${value("day")}`;
-}
 
 export function Overview({
   filter,
@@ -73,12 +59,6 @@ export function Overview({
   });
   const [exportStatus, setExportStatus] = useState("");
   const [exporting, setExporting] = useState(false);
-  const [rakebackRevision, setRakebackRevision] = useState(0);
-  const [rakebackDate, setRakebackDate] = useState(hongKongDate);
-  const [rakebackAmount, setRakebackAmount] = useState("");
-  const [rakebackNote, setRakebackNote] = useState("");
-  const [rakebackStatus, setRakebackStatus] = useState("");
-  const [savingRakeback, setSavingRakeback] = useState(false);
   async function exportReport() {
     if (exporting) return;
     setExporting(true);
@@ -115,17 +95,14 @@ export function Overview({
     nsd: false,
     adjusted: true,
   });
-  const data = useRpc<Report>(
-    { op: "overview", filter, group },
-    revision + rakebackRevision,
-  );
+  const data = useRpc<Report>({ op: "overview", filter, group }, revision);
   const graph = useRpc<Report>(
     group === "date" ? null : { op: "overview", filter, group: "date" },
-    revision + rakebackRevision,
+    revision,
   );
   const pinned = useRpc<Report>(
     compare ? { op: "overview", filter: compare, group } : null,
-    revision + rakebackRevision,
+    revision,
   );
   const report = data.data;
   const chart = useMemo(() => {
@@ -139,50 +116,6 @@ export function Overview({
   }, [report, graph.data, group]);
   if (data.error) return <ErrorBanner>{data.error}</ErrorBanner>;
   if (!report) return <Skeleton rows={6} />;
-  async function addRakeback(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!report || savingRakeback || !report.economics.scope_ready) return;
-    const profile = filter.profile || report.economics.profile;
-    const amount = Number(rakebackAmount);
-    if (!profile || !Number.isFinite(amount) || amount <= 0) {
-      setRakebackStatus(t("請輸入有效的實收金額。"));
-      return;
-    }
-    setSavingRakeback(true);
-    setRakebackStatus("");
-    try {
-      await api({
-        op: "add_rakeback",
-        profile,
-        currency: report.currency,
-        date: rakebackDate,
-        amount: rakebackAmount,
-        note: rakebackNote.trim() || undefined,
-      });
-      setRakebackAmount("");
-      setRakebackNote("");
-      setRakebackStatus(t("返水已記錄。"));
-      setRakebackRevision((value) => value + 1);
-    } catch (error) {
-      setRakebackStatus(errorText(error));
-    } finally {
-      setSavingRakeback(false);
-    }
-  }
-  async function deleteRakeback(id: number) {
-    if (savingRakeback) return;
-    setSavingRakeback(true);
-    setRakebackStatus("");
-    try {
-      await api({ op: "delete_rakeback", id });
-      setRakebackStatus(t("返水紀錄已刪除。"));
-      setRakebackRevision((value) => value + 1);
-    } catch (error) {
-      setRakebackStatus(errorText(error));
-    } finally {
-      setSavingRakeback(false);
-    }
-  }
   if (!report.hands)
     return (
       <>
@@ -319,146 +252,6 @@ export function Overview({
           </small>
         </div>
       </div>
-      {report.currency !== "CHIPS" && (
-        <section className="panel economics-panel">
-          <div className="panel-heading">
-            <div>
-              <span className="section-kicker">{t("COSTS & REWARDS")}</span>
-              <h2>{t("成本與返水")}</h2>
-            </div>
-            <span className="subtle-badge">{report.currency}</span>
-          </div>
-          <div className="economics-grid">
-            <div className="economics-metric">
-              <span>{t("個人抽水（估算）")}</span>
-              <strong>
-                <span className="currency-prefix">
-                  {currencySymbol(report.currency)}
-                </span>
-                {money(report.economics.personal_rake)}
-              </strong>
-              <small>{t("按每手你的淨投入比例分攤")}</small>
-            </div>
-            <div className="economics-metric">
-              <span>{t("Jackpot 費（估算）")}</span>
-              <strong>
-                <span className="currency-prefix">
-                  {currencySymbol(report.currency)}
-                </span>
-                {money(report.economics.personal_jackpot)}
-              </strong>
-              <small>{t("與抽水分開計算")}</small>
-            </div>
-            <div className="economics-metric">
-              <span>{t("返水實收")}</span>
-              <strong>
-                <span className="currency-prefix">
-                  {currencySymbol(report.currency)}
-                </span>
-                {money(report.economics.rakeback)}
-              </strong>
-              <small>{t("只計已兌換並入帳的現金")}</small>
-            </div>
-            <div className="economics-metric emphasis">
-              <span>{t("返水後淨收益")}</span>
-              <strong>
-                <span className="currency-prefix">
-                  {currencySymbol(report.currency)}
-                </span>
-                {money(report.economics.net_after_rakeback, true)}
-              </strong>
-              <small>{t("牌局盈虧＋實收返水")}</small>
-            </div>
-          </div>
-          <div className="rakeback-area">
-            {report.economics.scope_ready ? (
-              <form className="rakeback-form" onSubmit={addRakeback}>
-                <label>
-                  <span>{t("返水日期")}</span>
-                  <input
-                    type="date"
-                    value={rakebackDate}
-                    onChange={(event) => setRakebackDate(event.target.value)}
-                    required
-                  />
-                </label>
-                <label>
-                  <span>{t("實收金額")}</span>
-                  <input
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    inputMode="decimal"
-                    value={rakebackAmount}
-                    onChange={(event) => setRakebackAmount(event.target.value)}
-                    placeholder="0.00"
-                    required
-                  />
-                </label>
-                <label className="rakeback-note">
-                  <span>{t("備註（可選）")}</span>
-                  <input
-                    type="text"
-                    maxLength={200}
-                    value={rakebackNote}
-                    onChange={(event) => setRakebackNote(event.target.value)}
-                    placeholder={t("例如：Gems 兌換入帳")}
-                  />
-                </label>
-                <button
-                  className="button primary"
-                  disabled={savingRakeback}
-                  type="submit"
-                >
-                  <Plus size={15} />
-                  {t("記錄返水")}
-                </button>
-              </form>
-            ) : (
-              <p className="rakeback-scope">
-                {t(
-                  "返水按日期及帳戶入帳；清除位置、盲注或牌局等手牌篩選後才可配對。",
-                )}
-              </p>
-            )}
-            {rakebackStatus && (
-              <p className="rakeback-status" role="status">
-                {rakebackStatus}
-              </p>
-            )}
-            {report.economics.scope_ready &&
-              report.economics.entries.length > 0 && (
-                <div className="rakeback-list" aria-label={t("返水紀錄")}>
-                  {report.economics.entries.map((entry) => (
-                    <div key={entry.id}>
-                      <span>{entry.date}</span>
-                      <strong>
-                        {currencySymbol(report.currency)}
-                        {money(entry.amount)}
-                      </strong>
-                      <small>{entry.note || t("無備註")}</small>
-                      <button
-                        className="icon-button"
-                        type="button"
-                        aria-label={`${t("刪除返水紀錄")} ${entry.date}`}
-                        title={t("刪除返水紀錄")}
-                        disabled={savingRakeback}
-                        onClick={() => void deleteRakeback(entry.id)}
-                      >
-                        <Trash size={15} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-          </div>
-          <p className="economics-note">
-            {t(
-              "Rake／Jackpot 為按投入比例估算；牌局盈虧已扣除費用，返水後淨收益只再加回實收返水，避免重複扣款。",
-            )}
-          </p>
-        </section>
-      )}
       {compare && (
         <div className="comparison-bar">
           <PushPin size={17} weight="fill" />

@@ -64,14 +64,6 @@ export interface Group {
   sd: Money;
   nsd: Money;
   adjusted: Money;
-  personal_rake: Money;
-  personal_jackpot: Money;
-}
-export interface RakebackEntry {
-  id: number;
-  date: string;
-  amount: Money;
-  note: string;
 }
 export interface Report {
   groups_truncated: boolean;
@@ -83,17 +75,6 @@ export interface Report {
   sd: Money;
   nsd: Money;
   adjusted: Money;
-  economics: {
-    personal_rake: Money;
-    personal_jackpot: Money;
-    rakeback: Money | null;
-    net_after_rakeback: Money | null;
-    scope_ready: boolean;
-    reason: "hand_filter" | "multiple_profiles" | null;
-    profile: string | null;
-    profile_count: number;
-    entries: RakebackEntry[];
-  };
   stats: Stat[];
   groups: Group[];
   coverage: Record<string, number>;
@@ -300,15 +281,6 @@ export type Request =
   | { op: "review_dashboard"; filter: Filter }
   | { op: "review_blind_spot"; filter: Filter; open_bb: string }
   | { op: "overview"; filter: Filter; group?: string }
-  | {
-      op: "add_rakeback";
-      profile: string;
-      currency: string;
-      date: string;
-      amount: string;
-      note?: string;
-    }
-  | { op: "delete_rakeback"; id: number }
   | {
       op: "hands";
       filter: Filter;
