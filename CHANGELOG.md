@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Include short-handed deals from 6-max tables in the six-max review cohorts. Persist table size for new hands and backfill it from existing stored hand payloads without reimporting.
+- Include every 2–6 player cash hand in review cohorts, regardless of table layout. Persist table size for new hands and backfill it from existing stored hand payloads without reimporting.
 
 ## v0.7.0
 

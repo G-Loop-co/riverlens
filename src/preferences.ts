@@ -31,6 +31,8 @@ export function normalizeFilter(value: unknown): Filter {
   const numbers = new Set([
     "max_seats",
     "player_count",
+    "player_count_min",
+    "player_count_max",
     "stack_min",
     "stack_max",
     "effective_min",

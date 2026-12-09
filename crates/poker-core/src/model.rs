@@ -319,6 +319,8 @@ pub struct Filter {
     pub currency: Option<String>,
     pub max_seats: Option<u8>,
     pub player_count: Option<u8>,
+    pub player_count_min: Option<u8>,
+    pub player_count_max: Option<u8>,
     pub pot_type: Option<String>,
     pub hand_class: Option<String>,
     pub texture: Option<String>,

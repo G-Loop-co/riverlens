@@ -123,11 +123,24 @@ describe("six-max cash benchmarks", () => {
     });
     expect(top.map((r) => r.id)).toEqual(["pfr", "vpip", "three_bet"]);
     for (const filter of [
+      { player_count: 2 },
+      { player_count: 5 },
+      { max_seats: 9 },
+      { player_count_min: 2, player_count_max: 6 },
+    ]) {
+      expect(priorities(grouped, filter).map((r) => r.id)).toEqual([
+        "pfr",
+        "vpip",
+        "three_bet",
+      ]);
+    }
+    for (const filter of [
       { position: "BB" },
       { effective_min: 90 },
       { flop_players: 2 },
-      { player_count: 5 },
-      { max_seats: 9 },
+      { player_count: 7 },
+      { player_count_min: 1 },
+      { player_count_max: 7 },
       { tag: "study" },
     ]) {
       expect(priorities(grouped, filter)).toEqual([]);
@@ -193,7 +206,8 @@ describe("review navigation", () => {
       game: "Rush",
       stakes: "0.01/0.02",
       currency: "USD",
-      max_seats: 6,
+      player_count_min: 2,
+      player_count_max: 6,
       stat: "three_bet",
     };
     for (const [label, mode] of [

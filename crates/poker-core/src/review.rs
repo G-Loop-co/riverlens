@@ -1,4 +1,4 @@
-//! Six-max cash review. Cohorts include short-handed deals at 6-max tables.
+//! Cash review cohorts include every hand with two to six players.
 use crate::{model::Filter, money, store, study::decision};
 use anyhow::{ensure, Result};
 use rusqlite::{params_from_iter, Connection, OptionalExtension};
@@ -25,7 +25,7 @@ pub fn dashboard(c: &Connection, filter: &Filter) -> Result<Value> {
         .join(",");
     let sql = format!(
         "SELECT h.currency,h.game,h.stakes,h.position,COUNT(*),{sums}
-        FROM hands h WHERE {pred} AND h.status='valid' AND h.max_seats=6
+        FROM hands h WHERE {pred} AND h.status='valid' AND h.player_count BETWEEN 2 AND 6
         AND h.game IN ('Cash','Rush') GROUP BY h.currency,h.game,h.stakes,h.position
         ORDER BY h.currency,h.game,h.stakes,h.position"
     );

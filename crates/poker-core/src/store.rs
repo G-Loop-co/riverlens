@@ -755,6 +755,15 @@ pub fn predicate(f: &Filter, include_status: bool) -> Result<(String, Vec<Sql>)>
             vals.push(Sql::Integer(v));
         }
     }
+    for (op, v) in [
+        (">=", f.player_count_min.map(i64::from)),
+        ("<=", f.player_count_max.map(i64::from)),
+    ] {
+        if let Some(v) = v {
+            clauses.push(format!("h.player_count{op}?"));
+            vals.push(Sql::Integer(v));
+        }
+    }
     for (col, op, v) in [
         ("hero_stack_bb", ">=", f.stack_min),
         ("hero_stack_bb", "<=", f.stack_max),

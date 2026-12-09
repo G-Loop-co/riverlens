@@ -360,6 +360,8 @@ export default function App() {
     max_seats: t("桌型"),
     tournament_id: t("賽事編號"),
     player_count: t("人數"),
+    player_count_min: t("最少人數"),
+    player_count_max: t("最多人數"),
     pot_type: t("底池"),
     hand_class: t("起手牌"),
     texture: t("牌面"),

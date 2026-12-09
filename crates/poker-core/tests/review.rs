@@ -50,6 +50,10 @@ fn parsed_cash_review_cohorts_sessions_and_positional_replay_match() {
     short_handed_nine_max.id = "REG25_NINE_MAX".into();
     short_handed_nine_max.max_seats = 9;
     short_handed_nine_max.player_count = 5;
+    let mut seven_handed_nine_max = regular.clone();
+    seven_handed_nine_max.id = "REG25_SEVEN_HANDED".into();
+    seven_handed_nine_max.max_seats = 9;
+    seven_handed_nine_max.player_count = 7;
     let nl5 = blind_defence("RUSH5", 2, "RushPractice", 50_000, 150_000);
     let short = parser::parse(&fixtures::hu_hand(
         "Hero: folds\nUncalled bet ($0.01) returned to Villain\nVillain collected $0.02 from pot",
@@ -70,6 +74,7 @@ fn parsed_cash_review_cohorts_sessions_and_positional_replay_match() {
             regular,
             short_handed_six_max,
             short_handed_nine_max,
+            seven_handed_nine_max,
             nl5,
             short,
         ],
@@ -78,9 +83,9 @@ fn parsed_cash_review_cohorts_sessions_and_positional_replay_match() {
     let all = review::dashboard(&c, &Filter::default()).unwrap();
     assert_eq!(all["has_hands"], true);
     let positions = all["positions"].as_array().unwrap();
-    assert_eq!(positions.len(), 3);
+    assert_eq!(positions.len(), 4);
     for (game, stakes, count) in [
-        ("Cash", "0.01/0.02", 2),
+        ("Cash", "0.01/0.02", 3),
         ("Rush", "0.01/0.02", 2),
         ("Rush", "0.02/0.05", 1),
     ] {
@@ -96,6 +101,25 @@ fn parsed_cash_review_cohorts_sessions_and_positional_replay_match() {
             serde_json::json!([count, count])
         );
     }
+    let heads_up = positions
+        .iter()
+        .find(|r| r["game"] == "Cash" && r["stakes"] == "0.01/0.02" && r["position"] == "BTN/SB")
+        .unwrap();
+    assert_eq!(heads_up["hands"], 1);
+    let short_handed = Filter {
+        player_count_min: Some(2),
+        player_count_max: Some(5),
+        ..Filter::default()
+    };
+    let short_positions = review::dashboard(&c, &short_handed).unwrap()["positions"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let cash_bb = short_positions
+        .iter()
+        .find(|r| r["game"] == "Cash" && r["stakes"] == "0.01/0.02" && r["position"] == "BB")
+        .unwrap();
+    assert_eq!(cash_bb["hands"], 2);
     let four_max = Filter {
         max_seats: Some(4),
         ..Filter::default()

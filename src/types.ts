@@ -19,6 +19,8 @@ export interface Filter {
   currency?: string;
   max_seats?: number;
   player_count?: number;
+  player_count_min?: number;
+  player_count_max?: number;
   pot_type?: string;
   hand_class?: string;
   texture?: string;

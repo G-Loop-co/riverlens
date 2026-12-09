@@ -80,6 +80,8 @@ export function allowsOverallBand(filter: Filter) {
     "max_seats",
     "profile",
     "player_count",
+    "player_count_min",
+    "player_count_max",
     "date_from",
     "date_to",
     "timezone",
@@ -90,8 +92,9 @@ export function allowsOverallBand(filter: Filter) {
     Object.entries(filter).every(
       ([key, value]) => value == null || scope.has(key),
     ) &&
-    (!filter.max_seats || filter.max_seats === 6) &&
-    (!filter.player_count || filter.player_count === 6)
+    (!filter.player_count || (filter.player_count >= 2 && filter.player_count <= 6)) &&
+    (!filter.player_count_min || filter.player_count_min >= 2) &&
+    (!filter.player_count_max || filter.player_count_max <= 6)
   );
 }
 export function assess(id: Metric, [hits, n]: Counts) {
