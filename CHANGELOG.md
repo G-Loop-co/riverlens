@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.7.2 — 2026-12-10 — Manual cash rewards
+
+- Keep the original hand-history result as the primary overview metric.
+- Add manual rakeback, Jackpot and promotion rewards with date and note, and calculate actual cash result as hand net plus rewards.
+- Migrate reward entries created by the withdrawn v0.7.1 accounting UI, categorising Jackpot and Rank notes without deleting the legacy source rows.
+- Do not add the withdrawn rake or Jackpot cost estimates.
+
 ## v0.7.1 — 2026-12-09 — Complete review samples and accounting
 
 - Include every 2–6 player cash hand in review cohorts, regardless of table layout. Persist table size for new hands and backfill it from existing stored hand payloads without reimporting.

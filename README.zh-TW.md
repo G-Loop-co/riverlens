@@ -12,10 +12,10 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%28Apple%20Silicon%20%26%20Intel%29-blue)
 ![Runtime](https://img.shields.io/badge/runtime-offline%20first-2f6f4f)
 
-**[⬇️ 下載 RiverLens v0.7.1](https://github.com/G-Loop-co/riverlens/releases/latest)** ·
+**[⬇️ 下載 RiverLens v0.7.2](https://github.com/G-Loop-co/riverlens/releases/latest)** ·
 Windows 安裝檔 · macOS Apple Silicon · macOS Intel
 
-<sub>macOS 版本為 ad-hoc 簽章，未經 Apple notarization。[發布說明](docs/release-v0.7.1.md)。</sub>
+<sub>macOS 版本為 ad-hoc 簽章，未經 Apple notarization。[發布說明](docs/release-v0.7.2.md)。</sub>
 
 ![RiverLens 總覽 — 合成資料](docs/screenshots/overview-zh-TW.jpg)
 
@@ -58,6 +58,10 @@ Windows 安裝檔 · macOS Apple Silicon · macOS Intel
 截圖以 1920px 桌面寬度、Paper（暖白）主題拍攝完整頁面，使用 **240 手生成牌**——非私人資料。另有 [1920 × 1080 總覽](docs/screenshots/overview-desktop-en.jpg)。
 
 </details>
+
+## v0.7.2 新功能
+
+總覽保留原本牌譜盈虧，並新增手動返水、Jackpot 與活動獎勵，計算實際現金收益。舊有獎勵紀錄會自動遷移，不新增抽水或 Jackpot 成本估算。
 
 ## v0.7.1 新功能
 
